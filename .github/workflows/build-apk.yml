@@ -1,0 +1,124 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - "README.md"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      release_note:
+        description: "Optionale Notiz für das GitHub Release"
+        required: false
+        default: ""
+      include_stevenblack_hosts:
+        description: "Aktuelle StevenBlack gambling-porn Hosts-Liste automatisch einbinden"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Version ermitteln
+        id: meta
+        run: |
+          BASE_VERSION=$(grep -E '^APP_BASE_VERSION=' gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          if [ -z "$BASE_VERSION" ]; then
+            BASE_VERSION="1.0"
+          fi
+          VERSION_CODE="${{ github.run_number }}"
+          VERSION_NAME="${BASE_VERSION}.${VERSION_CODE}"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Optional StevenBlack gambling-porn Hosts laden
+        if: ${{ inputs.include_stevenblack_hosts == true }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling-porn/hosts"             -o app/src/main/assets/blocklist.txt
+          echo "blocklist.txt aktualisiert ($(wc -l < app/src/main/assets/blocklist.txt) Zeilen)"
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Optional Release-Keystore vorbereiten
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_file=${{ runner.temp }}/release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: APK bauen
+        id: build
+        env:
+          KEYSTORE_FILE: ${{ steps.signing.outputs.keystore_file }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+          mkdir -p dist
+
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            gradle assembleRelease -PversionCode="${VERSION_CODE}" -PversionName="${VERSION_NAME}"
+            OUT_APK="dist/DegenerateStopper-v${VERSION_NAME}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "${OUT_APK}"
+            echo "build_type=Release (signiert)" >> "$GITHUB_OUTPUT"
+          else
+            gradle assembleDebug -PversionCode="${VERSION_CODE}" -PversionName="${VERSION_NAME}"
+            OUT_APK="dist/DegenerateStopper-v${VERSION_NAME}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "${OUT_APK}"
+            echo "build_type=Debug (ohne Release-Keystore)" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
+
+      - name: APK als Workflow-Artifact speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: DegenerateStopper-${{ steps.meta.outputs.tag }}
+          path: ${{ steps.build.outputs.apk_path }}
+          retention-days: 30
+
+      - name: GitHub Release mit Versionshistorie erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: DegenerateStopper ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            **Build-Typ:** ${{ steps.build.outputs.build_type }}
+            **Version:** `${{ steps.meta.outputs.version_name }}` (Code `${{ steps.meta.outputs.version_code }}`)
+            ${{ inputs.release_note }}
+          files: |
+            ${{ steps.build.outputs.apk_path }}
