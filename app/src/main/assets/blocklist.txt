@@ -1,0 +1,7 @@
+# Test-Domain und Beispiel-Einträge (Hosts-Format oder reine Domains)
+# Kann über GitHub Actions ("include_stevenblack_hosts") oder manuell ersetzt werden.
+0.0.0.0 example.com
+0.0.0.0 tipico.de
+bet365.com
+stake.com
+bwin.de
