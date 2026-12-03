@@ -1,0 +1,18 @@
+# Gradle & Build
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Keystores (niemals committen!)
+*.jks
+*.keystore
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store

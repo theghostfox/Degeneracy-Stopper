@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Degeneracy-Stopper</string>
+    <string name="app_name_disguised">Fokus-Notizen</string>
+    <string name="accessibility_service_description">Schützt lokal vor definierten Websites, Apps, Kurzvideos, Suchbegriffen und Zeitfenstern.</string>
+    <string name="device_admin_description">Verhindert das impulsive Deinstallieren des Blockers.</string>
+</resources>

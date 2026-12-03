@@ -1,0 +1,2 @@
+# Eingebettete Hosts-Starterliste (kann über GitHub Actions oder in der App erweitert werden)
+0.0.0.0 example.com
