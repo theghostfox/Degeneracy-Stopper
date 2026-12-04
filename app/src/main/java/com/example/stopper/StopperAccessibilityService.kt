@@ -478,7 +478,7 @@ class StopperAccessibilityService : AccessibilityService() {
                         category = TriggerCategory.SCHEDULE,
                         detail = "${activeDomainRule.name}: $domain",
                         title = activeDomainRule.name.uppercase(Locale.ROOT),
-                        reason = "$domain ist durch "${activeDomainRule.name}" gesperrt.\n(${activeDomainRule.summaryLabel()})",
+                        reason = "$domain ist durch \"${activeDomainRule.name}\" gesperrt.\n(${activeDomainRule.summaryLabel()})",
                         kickHomeImmediately = false
                     )
                     return true
@@ -493,7 +493,7 @@ class StopperAccessibilityService : AccessibilityService() {
                     category = TriggerCategory.KEYWORD,
                     detail = matchedKeyword,
                     title = "SUCHBEGRIFF BLOCKIERT",
-                    reason = "Trigger-Begriff erkannt: "$matchedKeyword"",
+                    reason = "Trigger-Begriff erkannt: \"$matchedKeyword\"",
                     kickHomeImmediately = false
                 )
                 return true
@@ -606,7 +606,7 @@ class StopperAccessibilityService : AccessibilityService() {
                             category = TriggerCategory.SCHEDULE,
                             detail = "${activeRule.name}: $domain",
                             title = activeRule.name.uppercase(Locale.ROOT),
-                            reason = "$domain ist durch "${activeRule.name}" gesperrt.",
+                            reason = "$domain ist durch \"${activeRule.name}\" gesperrt.",
                             kickHomeImmediately = true
                         )
                         return
@@ -620,7 +620,7 @@ class StopperAccessibilityService : AccessibilityService() {
                     category = TriggerCategory.KEYWORD,
                     detail = keyword,
                     title = "INHALT BLOCKIERT",
-                    reason = "Trigger-Begriff erkannt: "$keyword"",
+                    reason = "Trigger-Begriff erkannt: \"$keyword\"",
                     kickHomeImmediately = true
                 )
                 return
