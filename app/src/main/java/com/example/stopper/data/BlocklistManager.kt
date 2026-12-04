@@ -46,7 +46,8 @@ class BlocklistManager(
     )
 
     private val builtinGamblingKeywords = listOf(
-        "online casino", "sportwetten", "slots echtgeld", "live wetten", "freispiele ohne einzahlung"
+        "gambling", "glücksspiel", "online casino", "sportwetten",
+        "slots echtgeld", "live wetten", "freispiele ohne einzahlung"
     )
 
     private val ignoredHosts = setOf(
@@ -220,6 +221,22 @@ class BlocklistManager(
 
     fun extractDomain(rawText: String): String? = normalizeDomain(rawText)
 
+    fun extractDomainsFromText(rawText: String): List<String> {
+        if (rawText.length < 4) return emptyList()
+        val direct = normalizeDomain(rawText)
+        if (direct != null) return listOf(direct)
+
+        val lower = rawText.lowercase(Locale.ROOT)
+        val found = LinkedHashSet<String>()
+        for (match in DOMAIN_IN_TEXT_REGEX.findAll(lower)) {
+            val candidate = match.value.removePrefix("www.")
+            if (candidate !in ignoredHosts) {
+                found.add(candidate)
+            }
+        }
+        return found.toList()
+    }
+
     private fun parseHostLine(rawLine: String): String? {
         val withoutComment = rawLine.substringBefore("#").trim()
         if (withoutComment.isEmpty()) return null
@@ -240,6 +257,10 @@ class BlocklistManager(
     }
 
     companion object {
+        private val DOMAIN_IN_TEXT_REGEX = Regex(
+            "(?<![a-z0-9-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}(?![a-z0-9-])"
+        )
+
         fun normalizeDomain(rawText: String): String? {
             val trimmed = rawText.trim().lowercase(Locale.ROOT)
             if (trimmed.isEmpty() || trimmed.contains(" ")) return null

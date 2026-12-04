@@ -1,4 +1,4 @@
-# Degeneracy-Stopper v2.0
+# Degeneracy-Stopper v2.1
 
 Lokaler, 100 % offline-fähiger Android-Blocker auf Basis von `AccessibilityService`, `TYPE_ACCESSIBILITY_OVERLAY` und **Jetpack Compose (Material 3 Dark-First UI)** – ohne VPN-Slot und ohne Tracking.
 

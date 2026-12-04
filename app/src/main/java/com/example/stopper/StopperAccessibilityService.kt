@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.example.stopper.data.BlocklistManager
 import com.example.stopper.data.ScheduleManager
 import com.example.stopper.data.StopperPrefs
@@ -59,18 +60,78 @@ class StopperAccessibilityService : AccessibilityService() {
             }
         }
 
-    private val browserUrlBarIds = mapOf(
-        "com.android.chrome" to "com.android.chrome:id/url_bar",
-        "com.chrome.beta" to "com.chrome.beta:id/url_bar",
-        "com.brave.browser" to "com.brave.browser:id/url_bar",
-        "com.kiwibrowser.browser" to "com.kiwibrowser.browser:id/url_bar",
-        "com.vivaldi.browser" to "com.vivaldi.browser:id/url_bar",
-        "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
-        "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
-        "org.mozilla.focus" to "org.mozilla.focus:id/mozac_browser_toolbar_url_view",
-        "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
-        "com.opera.browser" to "com.opera.browser:id/url_field",
-        "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput"
+    // Bekannte Browser -> Liste möglicher Adressleisten-View-IDs (zusätzlich greift immer der BFS-Fallback)
+    private val browserUrlBarIds: Map<String, List<String>> = mapOf(
+        // GrapheneOS Vanadium & Chromium-Forks
+        "app.vanadium.browser" to listOf("app.vanadium.browser:id/url_bar"),
+        "org.cromite.cromite" to listOf("org.cromite.cromite:id/url_bar"),
+        "org.bromite.bromite" to listOf("org.bromite.bromite:id/url_bar"),
+        "com.android.chrome" to listOf("com.android.chrome:id/url_bar"),
+        "com.chrome.beta" to listOf("com.chrome.beta:id/url_bar"),
+        "com.chrome.dev" to listOf("com.chrome.dev:id/url_bar"),
+        "com.chrome.canary" to listOf("com.chrome.canary:id/url_bar"),
+        "com.brave.browser" to listOf("com.brave.browser:id/url_bar"),
+        "com.brave.browser_beta" to listOf("com.brave.browser_beta:id/url_bar"),
+        "com.kiwibrowser.browser" to listOf("com.kiwibrowser.browser:id/url_bar"),
+        "com.vivaldi.browser" to listOf("com.vivaldi.browser:id/url_bar"),
+        "com.microsoft.emmx" to listOf("com.microsoft.emmx:id/url_bar"),
+        // Firefox & Gecko-Forks (alte View-IDs + Edit-View + Compose-Fallback)
+        "org.mozilla.firefox" to listOf(
+            "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.firefox:id/mozac_browser_toolbar_edit_url_view",
+            "org.mozilla.firefox:id/url_bar"
+        ),
+        "org.mozilla.firefox_beta" to listOf(
+            "org.mozilla.firefox_beta:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.firefox_beta:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "org.mozilla.fenix" to listOf(
+            "org.mozilla.fenix:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.fenix:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "org.mozilla.fennec_fdroid" to listOf(
+            "org.mozilla.fennec_fdroid:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.fennec_fdroid:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "org.mozilla.focus" to listOf(
+            "org.mozilla.focus:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.focus:id/mozac_browser_toolbar_edit_url_view",
+            "org.mozilla.focus:id/display_url"
+        ),
+        "org.ironfoxoss.ironfox" to listOf(
+            "org.ironfoxoss.ironfox:id/mozac_browser_toolbar_url_view",
+            "org.ironfoxoss.ironfox:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "us.spotco.fennec_dos" to listOf(
+            "us.spotco.fennec_dos:id/mozac_browser_toolbar_url_view",
+            "us.spotco.fennec_dos:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "io.github.forkmaintainers.iceraven" to listOf(
+            "io.github.forkmaintainers.iceraven:id/mozac_browser_toolbar_url_view",
+            "io.github.forkmaintainers.iceraven:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        "net.waterfox.android.release" to listOf(
+            "net.waterfox.android.release:id/mozac_browser_toolbar_url_view",
+            "net.waterfox.android.release:id/mozac_browser_toolbar_edit_url_view"
+        ),
+        // Weitere gängige Browser
+        "com.sec.android.app.sbrowser" to listOf("com.sec.android.app.sbrowser:id/location_bar_edit_text"),
+        "com.opera.browser" to listOf("com.opera.browser:id/url_field"),
+        "com.opera.mini.native" to listOf("com.opera.mini.native:id/url_field"),
+        "com.duckduckgo.mobile.android" to listOf("com.duckduckgo.mobile.android:id/omnibarTextInput")
+    )
+
+    private val urlBarIdHints = listOf(
+        "url_bar",
+        "url_view",
+        "edit_url",
+        "url_field",
+        "omnibar",
+        "location_bar",
+        "address_bar",
+        "display_url",
+        "search_box",
+        "toolbar_url"
     )
 
     private val youtubeShortsIds = listOf(
@@ -93,9 +154,11 @@ class StopperAccessibilityService : AccessibilityService() {
     )
 
     private val incognitoViewIds = listOf(
+        "app.vanadium.browser:id/incognito_badge",
         "com.android.chrome:id/incognito_badge",
         "com.brave.browser:id/incognito_badge",
-        "com.android.chrome:id/new_tab_incognito_container"
+        "com.android.chrome:id/new_tab_incognito_container",
+        "app.vanadium.browser:id/new_tab_incognito_container"
     )
 
     private val incognitoTextMarkers = listOf(
@@ -199,9 +262,9 @@ class StopperAccessibilityService : AccessibilityService() {
 
         // 2. Anti-Bypass in Android-Einstellungen, Deinstallation & Uhrzeit
         if (pkg in settingsPackages && prefs.isStrictModeEnabled && !prefs.isEmergencyUnlocked()) {
-            if (now - lastDeepScanTime >= 280L) {
+            if (now - lastDeepScanTime >= 250L) {
                 lastDeepScanTime = now
-                if (isTryingToTamperWithBlocker()) {
+                if (isTryingToTamperWithBlocker(pkg)) {
                     triggerIntervention(
                         category = TriggerCategory.ANTI_BYPASS,
                         detail = "Android-Einstellungen",
@@ -218,34 +281,38 @@ class StopperAccessibilityService : AccessibilityService() {
 
         // 3. YouTube Shorts & Instagram Reels Blocker
         if (pkg == "com.google.android.youtube" && prefs.blockYoutubeShorts) {
-            if (now - lastShortVideoActionTime >= 1000L && hasAnyViewId(youtubeShortsIds)) {
+            if (now - lastShortVideoActionTime >= 1000L && hasAnyViewId(pkg, youtubeShortsIds)) {
                 lastShortVideoActionTime = now
                 handleShortVideoTrigger("YouTube Shorts")
                 return
             }
         }
         if (pkg == "com.instagram.android" && prefs.blockInstagramReels) {
-            if (now - lastShortVideoActionTime >= 1000L && hasAnyViewId(instagramReelsIds)) {
+            if (now - lastShortVideoActionTime >= 1000L && hasAnyViewId(pkg, instagramReelsIds)) {
                 lastShortVideoActionTime = now
                 handleShortVideoTrigger("Instagram Reels")
                 return
             }
         }
 
-        // 4. Überwachte Browser: URL, Inkognito, Shorts-URLs & Suchbegriffe
-        val urlBarId = browserUrlBarIds[pkg]
-        if (urlBarId != null) {
-            if (now - lastUrlCheckTime < 220L) return
-            lastUrlCheckTime = now
-            inspectBrowser(urlBarId)
-            return
+        // 4. Überwachte Browser: URL, Inkognito, Shorts-URLs, Tippen & View-ID-Fallback
+        val urlBarIds = browserUrlBarIds[pkg]
+        if (urlBarIds != null) {
+            val isTypingEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            if (isTypingEvent || now - lastUrlCheckTime >= 200L) {
+                lastUrlCheckTime = now
+                if (inspectBrowser(pkg, urlBarIds, event)) {
+                    return
+                }
+            }
+            // Kein vorzeitiges return: Falls der Browser zusätzlich im In-App-Scan ist, darf Schritt 5 mitlaufen.
         }
 
         // 5. Konfigurierbarer In-App-Scan (Keywords & In-App-Links)
         val scanInterval = prefs.inAppScanIntervalMs
         if (blocklistManager.shouldScanInApp(pkg) && now - lastDeepScanTime >= scanInterval) {
             lastDeepScanTime = now
-            inspectVisibleScreenForKeywords()
+            inspectVisibleScreenForKeywords(pkg, event)
         }
     }
 
@@ -267,11 +334,46 @@ class StopperAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun inspectBrowser(urlBarId: String) {
-        val root = rootInActiveWindow ?: return
+    /**
+     * Liefert alle relevanten Root-Knoten der Ziel-App (inkl. Multi-Window / offener Tastatur auf GrapheneOS).
+     */
+    private fun getCandidateRoots(targetPkg: String): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>(2)
+        val active = rootInActiveWindow
+        if (active != null && active.packageName?.toString() == targetPkg) {
+            roots.add(active)
+        }
+        runCatching {
+            windows?.forEach { win ->
+                if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val root = win.root
+                    if (root != null && root.packageName?.toString() == targetPkg) {
+                        if (roots.none { it == root }) {
+                            roots.add(root)
+                        }
+                    }
+                }
+            }
+        }
+        if (roots.isEmpty() && active != null) {
+            roots.add(active)
+        }
+        return roots
+    }
 
-        // Inkognito-Prüfung
-        if (prefs.blockIncognito && isIncognitoBrowserWindow(root)) {
+    /**
+     * Gibt true zurück, wenn ein Block ausgelöst wurde.
+     */
+    private fun inspectBrowser(
+        pkg: String,
+        knownUrlBarIds: List<String>,
+        event: AccessibilityEvent
+    ): Boolean {
+        val roots = getCandidateRoots(pkg)
+        if (roots.isEmpty()) return false
+
+        // 0) Inkognito-Prüfung
+        if (prefs.blockIncognito && roots.any { isIncognitoBrowserWindow(it) }) {
             triggerIntervention(
                 category = TriggerCategory.INCOGNITO,
                 detail = "Inkognito-Modus",
@@ -279,27 +381,74 @@ class StopperAccessibilityService : AccessibilityService() {
                 reason = "Privates Surfen / Inkognito-Tabs sind deaktiviert.",
                 kickHomeImmediately = false
             )
-            return
+            return true
         }
 
-        val urlNode = root.findAccessibilityNodeInfosByViewId(urlBarId).firstOrNull() ?: return
-        val rawText = urlNode.text?.toString()?.trim() ?: return
-        if (rawText.isEmpty()) return
+        // 1) Direkt-Prüfung der Event-Quelle (fängt Tippen in Firefox/Vanadium ohne Latenz ab)
+        val directCandidates = LinkedHashSet<String>()
+        event.source?.let { src ->
+            src.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { directCandidates.add(it) }
+            src.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { directCandidates.add(it) }
+        }
+        event.text?.forEach { cs ->
+            cs?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { directCandidates.add(it) }
+        }
+        for (candidate in directCandidates) {
+            if (evaluateBrowserText(candidate, checkKeywords = true)) return true
+        }
+
+        // 2) Bekannte Adressleisten-View-IDs prüfen (schneller Pfad für Vanadium, Chrome, Firefox Classic)
+        var foundKnownUrlNode = false
+        for (root in roots) {
+            for (urlBarId in knownUrlBarIds) {
+                val nodes = root.findAccessibilityNodeInfosByViewId(urlBarId)
+                if (!nodes.isNullOrEmpty()) {
+                    for (node in nodes) {
+                        val txt = node.text?.toString()?.trim()
+                        val desc = node.contentDescription?.toString()?.trim()
+                        if (!txt.isNullOrEmpty()) {
+                            foundKnownUrlNode = true
+                            if (evaluateBrowserText(txt, checkKeywords = true)) return true
+                        }
+                        if (!desc.isNullOrEmpty()) {
+                            if (evaluateBrowserText(desc, checkKeywords = false)) return true
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3) View-ID-unabhängiger BFS-Fallback (löst moderne Firefox-Compose-Toolbar & Browser-Updates)
+        if (!foundKnownUrlNode) {
+            for (root in roots) {
+                val toolbarCandidates = collectBrowserToolbarCandidates(root, maxNodes = 160, maxDepth = 16)
+                for ((text, isEditableOrUrlBar) in toolbarCandidates) {
+                    if (evaluateBrowserText(text, checkKeywords = isEditableOrUrlBar)) return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /**
+     * Prüft einen Text aus der Browser-UI auf Shorts/Reels-URLs, geblockte Domains, Zeitpläne und Keywords.
+     */
+    private fun evaluateBrowserText(rawText: String, checkKeywords: Boolean): Boolean {
+        if (rawText.length < 3 || rawText.length > 500) return false
         val lowerRaw = rawText.lowercase(Locale.ROOT)
 
-        // Browser-Kurzvideo-URLs
         if (prefs.blockYoutubeShorts && lowerRaw.contains("youtube.com/shorts")) {
             handleShortVideoTrigger("YouTube Shorts (Web)")
-            return
+            return true
         }
         if (prefs.blockInstagramReels && (lowerRaw.contains("instagram.com/reel") || lowerRaw.contains("instagram.com/reels"))) {
             handleShortVideoTrigger("Instagram Reels (Web)")
-            return
+            return true
         }
 
-        val domain = blocklistManager.extractDomain(rawText)
-
-        if (domain != null) {
+        val domains = blocklistManager.extractDomainsFromText(rawText)
+        for (domain in domains) {
             if (prefs.blockTikTok && (domain == "tiktok.com" || domain.endsWith(".tiktok.com"))) {
                 triggerIntervention(
                     category = TriggerCategory.SHORTS,
@@ -308,7 +457,7 @@ class StopperAccessibilityService : AccessibilityService() {
                     reason = "TikTok ($domain) ist gesperrt.",
                     kickHomeImmediately = false
                 )
-                return
+                return true
             }
 
             if (blocklistManager.isDomainBlocked(domain)) {
@@ -319,7 +468,7 @@ class StopperAccessibilityService : AccessibilityService() {
                     reason = "Blockierte Domain: $domain",
                     kickHomeImmediately = false
                 )
-                return
+                return true
             }
 
             if (!blocklistManager.isWhitelisted(domain)) {
@@ -329,24 +478,75 @@ class StopperAccessibilityService : AccessibilityService() {
                         category = TriggerCategory.SCHEDULE,
                         detail = "${activeDomainRule.name}: $domain",
                         title = activeDomainRule.name.uppercase(Locale.ROOT),
-                        reason = "$domain ist durch \"${activeDomainRule.name}\" gesperrt.\n(${activeDomainRule.summaryLabel()})",
+                        reason = "$domain ist durch "${activeDomainRule.name}" gesperrt.\n(${activeDomainRule.summaryLabel()})",
                         kickHomeImmediately = false
                     )
-                    return
+                    return true
                 }
             }
         }
 
-        val matchedKeyword = blocklistManager.findBlockedKeyword(rawText)
-        if (matchedKeyword != null) {
-            triggerIntervention(
-                category = TriggerCategory.KEYWORD,
-                detail = matchedKeyword,
-                title = "SUCHBEGRIFF BLOCKIERT",
-                reason = "Trigger-Begriff erkannt: \"$matchedKeyword\"",
-                kickHomeImmediately = false
-            )
+        if (checkKeywords) {
+            val matchedKeyword = blocklistManager.findBlockedKeyword(rawText)
+            if (matchedKeyword != null) {
+                triggerIntervention(
+                    category = TriggerCategory.KEYWORD,
+                    detail = matchedKeyword,
+                    title = "SUCHBEGRIFF BLOCKIERT",
+                    reason = "Trigger-Begriff erkannt: "$matchedKeyword"",
+                    kickHomeImmediately = false
+                )
+                return true
+            }
         }
+
+        return false
+    }
+
+    /**
+     * Durchsucht den Browser-View-Baum per Breitensuche (BFS), um Adressleisten auch ohne bekannte View-ID
+     * (z. B. Firefox Compose-Toolbar) zuverlässig auszulesen.
+     */
+    private fun collectBrowserToolbarCandidates(
+        root: AccessibilityNodeInfo,
+        maxNodes: Int,
+        maxDepth: Int
+    ): List<Pair<String, Boolean>> {
+        val result = ArrayList<Pair<String, Boolean>>(32)
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var visited = 0
+
+        while (queue.isNotEmpty() && visited < maxNodes) {
+            val (node, depth) = queue.removeFirst()
+            visited++
+
+            val resId = node.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
+            val cls = node.className?.toString() ?: ""
+            val isEditableOrUrl = node.isEditable ||
+                cls.endsWith("EditText") ||
+                urlBarIdHints.any { hint -> resId.contains(hint) }
+
+            val text = node.text?.toString()?.trim()
+            if (!text.isNullOrEmpty() && (isEditableOrUrl || text.contains(".") || text.contains("/"))) {
+                result.add(text to isEditableOrUrl)
+            }
+
+            val desc = node.contentDescription?.toString()?.trim()
+            if (!desc.isNullOrEmpty() && (isEditableOrUrl || desc.contains(".") || desc.contains("/"))) {
+                result.add(desc to isEditableOrUrl)
+            }
+
+            if (depth < maxDepth) {
+                val childCount = node.childCount
+                for (i in 0 until childCount) {
+                    node.getChild(i)?.let { child ->
+                        queue.addLast(child to (depth + 1))
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private fun isIncognitoBrowserWindow(root: AccessibilityNodeInfo): Boolean {
@@ -354,48 +554,63 @@ class StopperAccessibilityService : AccessibilityService() {
             val found = root.findAccessibilityNodeInfosByViewId(id)
             if (!found.isNullOrEmpty()) return true
         }
-        val texts = collectVisibleTexts(root, maxNodes = 30, maxDepth = 5)
+        val texts = collectVisibleTextsBfs(root, maxNodes = 40, maxDepth = 6)
         return texts.any { raw ->
             val lower = raw.lowercase(Locale.ROOT)
             incognitoTextMarkers.any { marker -> lower.contains(marker) }
         }
     }
 
-    private fun hasAnyViewId(ids: List<String>): Boolean {
-        val root = rootInActiveWindow ?: return false
-        return ids.any { id ->
-            val nodes = root.findAccessibilityNodeInfosByViewId(id)
-            !nodes.isNullOrEmpty()
+    private fun hasAnyViewId(pkg: String, ids: List<String>): Boolean {
+        val roots = getCandidateRoots(pkg)
+        return roots.any { root ->
+            ids.any { id ->
+                val nodes = root.findAccessibilityNodeInfosByViewId(id)
+                !nodes.isNullOrEmpty()
+            }
         }
     }
 
-    private fun inspectVisibleScreenForKeywords() {
-        val root = rootInActiveWindow ?: return
-        val texts = collectVisibleTexts(root, maxNodes = 55, maxDepth = 8)
+    private fun inspectVisibleScreenForKeywords(pkg: String, event: AccessibilityEvent) {
+        val texts = LinkedHashSet<String>(64)
+
+        event.source?.let { src ->
+            src.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+            src.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+        }
+        event.text?.forEach { cs ->
+            cs?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { texts.add(it) }
+        }
+
+        for (root in getCandidateRoots(pkg)) {
+            texts.addAll(collectVisibleTextsBfs(root, maxNodes = 140, maxDepth = 14))
+        }
 
         for (text in texts) {
-            val domain = blocklistManager.extractDomain(text)
-            if (domain != null && !blocklistManager.isWhitelisted(domain)) {
-                if (blocklistManager.isDomainBlocked(domain)) {
-                    triggerIntervention(
-                        category = TriggerCategory.WEBSITE,
-                        detail = "In-App: $domain",
-                        title = "IN-APP-LINK BLOCKIERT",
-                        reason = "Blockierte Domain erkannt: $domain",
-                        kickHomeImmediately = true
-                    )
-                    return
-                }
-                val activeRule = scheduleManager.findBlockingRuleForDomain(domain)
-                if (activeRule != null) {
-                    triggerIntervention(
-                        category = TriggerCategory.SCHEDULE,
-                        detail = "${activeRule.name}: $domain",
-                        title = activeRule.name.uppercase(Locale.ROOT),
-                        reason = "$domain ist durch \"${activeRule.name}\" gesperrt.",
-                        kickHomeImmediately = true
-                    )
-                    return
+            val domains = blocklistManager.extractDomainsFromText(text)
+            for (domain in domains) {
+                if (!blocklistManager.isWhitelisted(domain)) {
+                    if (blocklistManager.isDomainBlocked(domain)) {
+                        triggerIntervention(
+                            category = TriggerCategory.WEBSITE,
+                            detail = "In-App: $domain",
+                            title = "IN-APP-LINK BLOCKIERT",
+                            reason = "Blockierte Domain erkannt: $domain",
+                            kickHomeImmediately = true
+                        )
+                        return
+                    }
+                    val activeRule = scheduleManager.findBlockingRuleForDomain(domain)
+                    if (activeRule != null) {
+                        triggerIntervention(
+                            category = TriggerCategory.SCHEDULE,
+                            detail = "${activeRule.name}: $domain",
+                            title = activeRule.name.uppercase(Locale.ROOT),
+                            reason = "$domain ist durch "${activeRule.name}" gesperrt.",
+                            kickHomeImmediately = true
+                        )
+                        return
+                    }
                 }
             }
 
@@ -405,7 +620,7 @@ class StopperAccessibilityService : AccessibilityService() {
                     category = TriggerCategory.KEYWORD,
                     detail = keyword,
                     title = "INHALT BLOCKIERT",
-                    reason = "Trigger-Begriff erkannt: \"$keyword\"",
+                    reason = "Trigger-Begriff erkannt: "$keyword"",
                     kickHomeImmediately = true
                 )
                 return
@@ -413,9 +628,10 @@ class StopperAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isTryingToTamperWithBlocker(): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val texts = collectVisibleTexts(root, maxNodes = 60, maxDepth = 8)
+    private fun isTryingToTamperWithBlocker(pkg: String): Boolean {
+        val texts = getCandidateRoots(pkg).flatMap { root ->
+            collectVisibleTextsBfs(root, maxNodes = 80, maxDepth = 10)
+        }
 
         return texts.any { raw ->
             val lower = raw.lowercase(Locale.ROOT)
@@ -426,18 +642,18 @@ class StopperAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun collectVisibleTexts(
+    private fun collectVisibleTextsBfs(
         root: AccessibilityNodeInfo,
         maxNodes: Int,
         maxDepth: Int
     ): List<String> {
-        val result = ArrayList<String>(32)
-        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
-        stack.addLast(root to 0)
+        val result = ArrayList<String>(48)
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
         var visited = 0
 
-        while (stack.isNotEmpty() && visited < maxNodes) {
-            val (node, depth) = stack.removeLast()
+        while (queue.isNotEmpty() && visited < maxNodes) {
+            val (node, depth) = queue.removeFirst()
             visited++
 
             node.text?.toString()?.takeIf { it.isNotBlank() }?.let { result.add(it) }
@@ -447,7 +663,7 @@ class StopperAccessibilityService : AccessibilityService() {
                 val childCount = node.childCount
                 for (i in 0 until childCount) {
                     node.getChild(i)?.let { child ->
-                        stack.addLast(child to (depth + 1))
+                        queue.addLast(child to (depth + 1))
                     }
                 }
             }
