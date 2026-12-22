@@ -1,32 +1,34 @@
 package com.example.stopper.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,411 +36,307 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.stopper.HostActions
+import com.example.stopper.MainViewModel
 import com.example.stopper.StopperUiState
 import com.example.stopper.data.InstalledAppInfo
-import com.example.stopper.ui.components.SearchableAppPickerDialog
-import com.example.stopper.ui.components.SectionCard
+import com.example.stopper.ui.components.AppPickerDialog
+import com.example.stopper.ui.components.ChoiceChips
+import com.example.stopper.ui.components.ExpandableCard
+import com.example.stopper.ui.components.SectionDivider
+import com.example.stopper.ui.components.SettingActionRow
+import com.example.stopper.ui.components.SettingSlider
 import com.example.stopper.ui.components.SettingToggleRow
-import com.example.stopper.ui.components.StatusPill
+import com.example.stopper.ui.components.TextInputDialog
 import com.example.stopper.ui.theme.StopperColors
+
+private enum class RuleKind(val label: String, val emptyText: String) {
+    DOMAINS("Websites", "Noch keine eigenen Websites gesperrt."),
+    APPS("Apps", "Noch keine eigenen Apps gesperrt."),
+    KEYWORDS("Begriffe", "Noch keine eigenen Begriffe gesperrt."),
+    WHITELIST("Ausnahmen", "Keine Ausnahmen. Hier eingetragene Domains werden nie blockiert.")
+}
 
 @Composable
 fun BlocklistsScreen(
     state: StopperUiState,
-    installedApps: List<InstalledAppInfo>,
-    resolveAppName: (String) -> String,
-    onTogglePornBuiltin: (Boolean) -> Unit,
-    onToggleGamblingBuiltin: (Boolean) -> Unit,
-    onToggleAssetHosts: (Boolean) -> Unit,
-    onImportHostsFile: () -> Unit,
-    onDeleteImportedHosts: () -> Unit,
-    onAddDomain: (String) -> Unit,
-    onRemoveDomain: (String) -> Unit,
-    onAddWhitelist: (String) -> Unit,
-    onRemoveWhitelist: (String) -> Unit,
-    onAddKeyword: (String) -> Unit,
-    onRemoveKeyword: (String) -> Unit,
-    onAddApp: (String) -> Unit,
-    onRemoveApp: (String) -> Unit
+    viewModel: MainViewModel,
+    host: HostActions,
+    installedApps: List<InstalledAppInfo>
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var searchQuery by remember { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(RuleKind.DOMAINS) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var manualApp by rememberSaveable { mutableStateOf(false) }
 
-    var showDomainDialog by remember { mutableStateOf(false) }
-    var showWhitelistDialog by remember { mutableStateOf(false) }
-    var showKeywordDialog by remember { mutableStateOf(false) }
-    var showAppPicker by remember { mutableStateOf(false) }
-    var showManualAppDialog by remember { mutableStateOf(false) }
+    val entries = when (kind) {
+        RuleKind.DOMAINS -> state.customDomains
+        RuleKind.APPS -> state.customApps
+        RuleKind.KEYWORDS -> state.customKeywords
+        RuleKind.WHITELIST -> state.whitelistDomains
+    }
+    val filtered = remember(entries, query) {
+        val q = query.trim()
+        if (q.isEmpty()) entries else entries.filter {
+            it.contains(q, ignoreCase = true) ||
+                (kind == RuleKind.APPS && viewModel.appName(it).contains(q, ignoreCase = true))
+        }
+    }
+    // Ausnahmen zu entfernen verschärft den Schutz und ist deshalb immer erlaubt.
+    val deleteLocked = state.locked && kind != RuleKind.WHITELIST
 
-    val locked = !state.canRelaxRestrictions
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // 1. Kategorien & Lokale Hosts-Importe
-        SectionCard(
-            title = "Blocklisten-Quellen",
-            subtitle = "${state.loadedDomainCount} aktive Domains im Arbeitsspeicher",
-            trailing = {
-                StatusPill(
-                    text = "Offline",
-                    color = StopperColors.Emerald,
-                    backgroundColor = StopperColors.EmeraldSoft
-                )
-            }
-        ) {
-            SettingToggleRow(
-                title = "Porn-Basisliste & Keywords",
-                subtitle = "Bekannte Adult-Domains + Suchbegriffe",
-                checked = state.enablePornBuiltin,
-                lockedOff = locked,
-                onCheckedChange = onTogglePornBuiltin
-            )
-            HorizontalDivider(color = StopperColors.Outline.copy(alpha = 0.5f))
-            SettingToggleRow(
-                title = "Gambling-Basisliste & Wett-Apps",
-                subtitle = "Sportwetten, Online-Casinos & Wett-Apps",
-                checked = state.enableGamblingBuiltin,
-                lockedOff = locked,
-                onCheckedChange = onToggleGamblingBuiltin
-            )
-            HorizontalDivider(color = StopperColors.Outline.copy(alpha = 0.5f))
-            SettingToggleRow(
-                title = "Eingebettete Hosts-Liste (APK)",
-                subtitle = "assets/blocklist.txt (z. B. StevenBlack-Build)",
-                checked = state.enableAssetHosts,
-                lockedOff = locked,
-                onCheckedChange = onToggleAssetHosts
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onImportHostsFile,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Hosts / .txt laden")
-                }
-                if (state.importedHostsCount > 0) {
-                    IconButton(onClick = onDeleteImportedHosts) {
-                        Icon(
-                            imageVector = if (locked) Icons.Rounded.Lock else Icons.Rounded.Delete,
-                            contentDescription = "Importierte Liste entfernen",
-                            tint = if (locked) StopperColors.Amber else StopperColors.Crimson
-                        )
-                    }
-                }
-            }
-            if (state.importedHostsCount > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Importiert: ${state.importedHostsName.ifBlank { "Hosts-Datei" }} (${state.importedHostsCount} Domains)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StopperColors.Emerald
-                )
+        item(key = "sources") {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                SourcesCard(state, viewModel, host)
+                ShortVideoCard(state, viewModel)
+                LoopholesCard(state, viewModel, installedApps)
             }
         }
-
-        // 2. Eigene Regeln & Whitelist
-        SectionCard(
-            title = "Eigene Regeln & Ausnahmen",
-            trailing = {
-                Button(
-                    onClick = {
-                        when (selectedTab) {
-                            0 -> showDomainDialog = true
-                            1 -> showWhitelistDialog = true
-                            2 -> showAppPicker = true
-                            else -> showKeywordDialog = true
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = StopperColors.Crimson)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Neu")
-                }
-            }
-        ) {
-            val tabs = listOf(
-                "Domains (${state.customDomains.size})",
-                "Whitelist (${state.whitelistDomains.size})",
-                "Apps (${state.customApps.size})",
-                "Keywords (${state.customKeywords.size})"
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                tabs.forEachIndexed { idx, label ->
-                    FilterChip(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StopperColors.CrimsonSoft,
-                            selectedLabelColor = StopperColors.Crimson
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Einträge filtern...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Leeren")
-                        }
+        item(key = "header") {
+            Column(modifier = Modifier.padding(top = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Eigene Regeln", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Button(onClick = { adding = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Hinzufügen")
                     }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val q = searchQuery.trim().lowercase()
-            when (selectedTab) {
-                0 -> {
-                    val items = state.customDomains.filter { q.isEmpty() || it.contains(q) }
-                    RuleItemsList(
-                        items = items,
-                        emptyText = "Keine eigenen Domains vorhanden.",
-                        lockedDelete = locked,
-                        labelOf = { it },
-                        sublabelOf = { null },
-                        onDelete = onRemoveDomain
-                    )
                 }
-                1 -> {
-                    val items = state.whitelistDomains.filter { q.isEmpty() || it.contains(q) }
-                    Text(
-                        text = "Whitelist-Domains werden niemals blockiert (überschreibt auch Hosts-Listen).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StopperColors.TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    RuleItemsList(
-                        items = items,
-                        emptyText = "Keine Ausnahmen eingetragen.",
-                        lockedDelete = false, // Entfernen verschärft Schutz -> immer erlaubt
-                        labelOf = { it },
-                        sublabelOf = { "Immer erlaubt" },
-                        onDelete = onRemoveWhitelist
-                    )
-                }
-                2 -> {
-                    val items = state.customApps.filter { pkg ->
-                        q.isEmpty() || pkg.lowercase().contains(q) || resolveAppName(pkg).lowercase().contains(q)
+                ChoiceChips(
+                    options = RuleKind.entries,
+                    selected = kind,
+                    label = { it.label },
+                    onSelect = {
+                        kind = it
+                        query = ""
                     }
-                    RuleItemsList(
-                        items = items,
-                        emptyText = "Keine eigenen Apps gesperrt.",
-                        lockedDelete = locked,
-                        labelOf = { resolveAppName(it) },
-                        sublabelOf = { it },
-                        onDelete = onRemoveApp
+                )
+                if (entries.size > 5) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("${entries.size} Einträge durchsuchen") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                     )
                 }
-                else -> {
-                    val items = state.customKeywords.filter { q.isEmpty() || it.contains(q) }
-                    RuleItemsList(
-                        items = items,
-                        emptyText = "Keine eigenen Keywords vorhanden.",
-                        lockedDelete = locked,
-                        labelOf = { "„$it“" },
-                        sublabelOf = { null },
-                        onDelete = onRemoveKeyword
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-    }
-
-    if (showDomainDialog) {
-        SingleTextInputDialog(
-            title = "Domain blockieren",
-            hint = "z. B. stake.com oder https://beispiel.de",
-            confirmText = "Blockieren",
-            onConfirm = {
-                onAddDomain(it)
-                showDomainDialog = false
-            },
-            onDismiss = { showDomainDialog = false }
-        )
-    }
-
-    if (showWhitelistDialog) {
-        SingleTextInputDialog(
-            title = "Domain auf Whitelist setzen",
-            hint = "z. B. wikipedia.org",
-            confirmText = "Erlauben",
-            onConfirm = {
-                onAddWhitelist(it)
-                showWhitelistDialog = false
-            },
-            onDismiss = { showWhitelistDialog = false }
-        )
-    }
-
-    if (showKeywordDialog) {
-        SingleTextInputDialog(
-            title = "Keyword blockieren",
-            hint = "Mindestens 3 Zeichen (z. B. sportwetten)",
-            confirmText = "Hinzufügen",
-            onConfirm = {
-                onAddKeyword(it)
-                showKeywordDialog = false
-            },
-            onDismiss = { showKeywordDialog = false }
-        )
-    }
-
-    if (showAppPicker) {
-        SearchableAppPickerDialog(
-            title = "App zum Blockieren wählen",
-            apps = installedApps,
-            excludedPackages = state.customApps.toSet(),
-            onSelect = { onAddApp(it.packageName) },
-            onManualEntry = { showManualAppDialog = true },
-            onDismiss = { showAppPicker = false }
-        )
-    }
-
-    if (showManualAppDialog) {
-        SingleTextInputDialog(
-            title = "Paketname manuell blockieren",
-            hint = "z. B. com.tipico.sports",
-            confirmText = "Blockieren",
-            onConfirm = {
-                onAddApp(it)
-                showManualAppDialog = false
-            },
-            onDismiss = { showManualAppDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun RuleItemsList(
-    items: List<String>,
-    emptyText: String,
-    lockedDelete: Boolean,
-    labelOf: (String) -> String,
-    sublabelOf: (String) -> String?,
-    onDelete: (String) -> Unit
-) {
-    if (items.isEmpty()) {
-        Text(
-            text = emptyText,
-            style = MaterialTheme.typography.bodySmall,
-            color = StopperColors.TextSecondary,
-            modifier = Modifier.padding(vertical = 12.dp)
-        )
-        return
-    }
-
-    Column {
-        items.forEachIndexed { idx, item ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                if (filtered.isEmpty()) {
                     Text(
-                        text = labelOf(item),
+                        if (entries.isEmpty()) kind.emptyText else "Kein Eintrag passt zu „${query.trim()}“.",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = StopperColors.TextPrimary
-                    )
-                    sublabelOf(item)?.let { sub ->
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StopperColors.TextSecondary
-                        )
-                    }
-                }
-                IconButton(onClick = { onDelete(item) }) {
-                    Icon(
-                        imageVector = if (lockedDelete) Icons.Rounded.Lock else Icons.Rounded.Delete,
-                        contentDescription = "Entfernen",
-                        tint = if (lockedDelete) StopperColors.Amber else StopperColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
+                        color = StopperColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 16.dp)
                     )
                 }
             }
-            if (idx < items.lastIndex) {
-                HorizontalDivider(color = StopperColors.Outline.copy(alpha = 0.4f))
+        }
+        items(filtered, key = { "${kind.name}:$it" }) { entry ->
+            RuleRow(
+                title = if (kind == RuleKind.APPS) viewModel.appName(entry) else entry,
+                subtitle = entry.takeIf { kind == RuleKind.APPS },
+                locked = deleteLocked,
+                onDelete = {
+                    when (kind) {
+                        RuleKind.DOMAINS -> viewModel.removeDomain(entry)
+                        RuleKind.APPS -> viewModel.removeApp(entry)
+                        RuleKind.KEYWORDS -> viewModel.removeKeyword(entry)
+                        RuleKind.WHITELIST -> viewModel.removeWhitelist(entry)
+                    }
+                }
+            )
+        }
+    }
+
+    if (adding) {
+        val close = { adding = false }
+        when (kind) {
+            RuleKind.DOMAINS ->
+                TextInputDialog("Website sperren", "z. B. stake.com", "Sperren", viewModel::addDomain, close)
+            RuleKind.KEYWORDS ->
+                TextInputDialog("Begriff sperren", "Mindestens 3 Zeichen", "Sperren", viewModel::addKeyword, close)
+            RuleKind.WHITELIST ->
+                TextInputDialog("Website immer erlauben", "z. B. wikipedia.org", "Erlauben", viewModel::addWhitelist, close)
+            RuleKind.APPS -> AppPickerDialog(
+                title = "App sperren",
+                apps = installedApps,
+                excludedPackages = state.customApps.toSet(),
+                onSelect = { app -> viewModel.addApp(app.packageName)?.let(viewModel::message) },
+                onManualEntry = { manualApp = true },
+                onDismiss = close
+            )
+        }
+    }
+    if (manualApp) {
+        TextInputDialog("App per Paketname sperren", "z. B. com.tipico.sports", "Sperren", viewModel::addApp) {
+            manualApp = false
+        }
+    }
+}
+
+@Composable
+private fun SourcesCard(state: StopperUiState, viewModel: MainViewModel, host: HostActions) {
+    ExpandableCard(
+        icon = Icons.Rounded.Public,
+        title = "Blocklisten",
+        summary = "%,d Domains geladen".format(state.loadedDomainCount),
+        initiallyExpanded = true
+    ) {
+        SettingToggleRow(
+            "Pornografie", "Bekannte Seiten und Suchbegriffe",
+            state.enablePornBuiltin, viewModel::setPornBuiltin, state.locked
+        )
+        SettingToggleRow(
+            "Glücksspiel", "Sportwetten, Online-Casinos und Wett-Apps",
+            state.enableGamblingBuiltin, viewModel::setGamblingBuiltin, state.locked
+        )
+        SettingToggleRow(
+            "Mitgelieferte Hosts-Liste", "Beim Erstellen der App eingebettet, z. B. StevenBlack",
+            state.enableAssetHosts, viewModel::setAssetHosts, state.locked
+        )
+        SectionDivider()
+        SettingActionRow(
+            title = "Eigene Hosts-Datei",
+            subtitle = if (state.importedHostsCount > 0) {
+                "${state.importedHostsName}: %,d Domains".format(state.importedHostsCount)
+            } else {
+                "Hosts-, Domain- oder einfache Adblock-Listen als Textdatei"
+            }
+        ) {
+            if (state.importedHostsCount > 0) DeleteButton(state.locked, viewModel::deleteImportedHosts)
+            OutlinedButton(onClick = host.importHosts) {
+                Text(if (state.importedHostsCount == 0) "Laden" else if (state.locked) "Ergänzen" else "Ersetzen")
             }
         }
     }
 }
 
 @Composable
-private fun SingleTextInputDialog(
-    title: String,
-    hint: String,
-    confirmText: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var value by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = StopperColors.Surface,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                placeholder = { Text(hint) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(value) },
-                colors = ButtonDefaults.buttonColors(containerColor = StopperColors.Crimson)
-            ) {
-                Text(confirmText, color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Abbrechen") }
-        }
+private fun ShortVideoCard(state: StopperUiState, viewModel: MainViewModel) {
+    val active = listOfNotNull(
+        "YouTube Shorts".takeIf { state.blockYoutubeShorts },
+        "Instagram Reels".takeIf { state.blockInstagramReels },
+        "TikTok".takeIf { state.blockTikTok }
     )
+    ExpandableCard(
+        icon = Icons.Rounded.VideocamOff,
+        title = "Kurzvideos",
+        summary = if (active.isEmpty()) "Nichts gesperrt" else active.joinToString(", ") + " gesperrt"
+    ) {
+        SettingToggleRow(
+            "YouTube Shorts", "In App und Browser. Normale Videos bleiben nutzbar.",
+            state.blockYoutubeShorts, viewModel::setYoutubeShorts, state.locked
+        )
+        SettingToggleRow(
+            "Instagram Reels", "In App und Browser. Nachrichten und Beiträge bleiben nutzbar.",
+            state.blockInstagramReels, viewModel::setInstagramReels, state.locked
+        )
+        SettingToggleRow(
+            "TikTok", "Sperrt App und Website komplett",
+            state.blockTikTok, viewModel::setTikTok, state.locked
+        )
+        SectionDivider()
+        SettingToggleRow(
+            "Leise zurückspringen", "Verlässt Shorts und Reels ohne Vollbild-Pause",
+            state.shortVideoSilentBack, viewModel::setSilentBack
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LoopholesCard(state: StopperUiState, viewModel: MainViewModel, installedApps: List<InstalledAppInfo>) {
+    var pickApp by rememberSaveable { mutableStateOf(false) }
+    val active = listOf(state.blockIncognito, state.blockUnknownBrowsers).count { it }
+    ExpandableCard(
+        icon = Icons.Rounded.VisibilityOff,
+        title = "Schlupflöcher",
+        summary = "$active von 2 geschlossen, ${state.inAppScanPackages.size} Apps im Text-Scan"
+    ) {
+        SettingToggleRow(
+            "Inkognito-Tabs sperren", "In überwachten Browsern",
+            state.blockIncognito, viewModel::setIncognito, state.locked
+        )
+        SettingToggleRow(
+            "Fremde Browser sperren", "Erlaubt nur Browser, die diese App überwachen kann",
+            state.blockUnknownBrowsers, viewModel::setUnknownBrowsers, state.locked
+        )
+        SectionDivider()
+        SettingActionRow("Text-Scan in Apps", "Prüft sichtbare Texte auf gesperrte Domains und Begriffe") {
+            TextButton(onClick = { pickApp = true }) { Text("App wählen") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.inAppScanPackages.forEach { pkg ->
+                InputChip(
+                    selected = false,
+                    onClick = { viewModel.removeScanApp(pkg) },
+                    label = { Text(viewModel.appName(pkg), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = {
+                        Icon(
+                            if (state.locked) Icons.Rounded.Lock else Icons.Rounded.Close,
+                            contentDescription = "Entfernen",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        SettingSlider(
+            value = state.inAppScanIntervalMs.toInt(),
+            range = 300..2000,
+            step = 100,
+            label = { "Höchstens alle $it ms prüfen" },
+            onChange = { viewModel.setScanInterval(it.toLong()) }
+        )
+        Text("Höhere Werte schonen den Akku.", style = MaterialTheme.typography.bodySmall, color = StopperColors.TextSecondary)
+    }
+    if (pickApp) {
+        AppPickerDialog(
+            title = "App für den Text-Scan",
+            apps = installedApps,
+            excludedPackages = state.inAppScanPackages.toSet(),
+            onSelect = { viewModel.addScanApp(it.packageName) },
+            onDismiss = { pickApp = false }
+        )
+    }
+}
+
+@Composable
+private fun RuleRow(title: String, subtitle: String?, locked: Boolean, onDelete: () -> Unit) {
+    Column {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                if (subtitle != null && subtitle != title) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = StopperColors.TextSecondary)
+                }
+            }
+            DeleteButton(locked, onDelete)
+        }
+        HorizontalDivider(color = StopperColors.Outline.copy(alpha = 0.5f))
+    }
+}
+
+@Composable
+private fun DeleteButton(locked: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            if (locked) Icons.Rounded.Lock else Icons.Rounded.Delete,
+            contentDescription = if (locked) "Entfernen gesperrt" else "Entfernen",
+            tint = if (locked) StopperColors.Amber else StopperColors.TextSecondary
+        )
+    }
 }

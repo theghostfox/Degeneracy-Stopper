@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Als Ressource, weil Android 12+ für den Startbildschirm keine direkten Farbwerte auswertet. -->
+    <color name="window_background">#0B0F17</color>
+</resources>

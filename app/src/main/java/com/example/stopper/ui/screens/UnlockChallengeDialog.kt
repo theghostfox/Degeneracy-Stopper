@@ -1,26 +1,23 @@
 package com.example.stopper.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,32 +28,32 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.stopper.StopperUiState
 import com.example.stopper.data.UnlockMethod
 import com.example.stopper.ui.theme.StopperColors
 import kotlinx.coroutines.delay
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 @Composable
@@ -65,435 +62,303 @@ fun UnlockChallengeDialog(
     waitSeconds: Int,
     lockUntilEpochMs: Long,
     verifyPin: (String) -> Boolean,
+    pinBlockedSeconds: () -> Long,
+    onOpenRescue: () -> Unit,
     onUnlocked: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val now = System.currentTimeMillis()
-    if (now < lockUntilEpochMs) {
-        val formatter = remember {
-            DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm 'Uhr'")
-        }
-        val untilFormatted = remember(lockUntilEpochMs) {
-            Instant.ofEpochMilli(lockUntilEpochMs)
-                .atZone(ZoneId.systemDefault())
-                .format(formatter)
-        }
+    if (System.currentTimeMillis() < lockUntilEpochMs) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = StopperColors.Surface,
-            icon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = StopperColors.Crimson) },
-            title = { Text("Hard-Lock aktiv", fontWeight = FontWeight.Bold) },
+            title = { Text("Hard-Lock aktiv") },
             text = {
-                Text(
-                    "Der Strikte Modus ist bis zum $untilFormatted fest verriegelt. " +
-                        "Vorher ist keine Notfall-Entsperrung möglich.",
-                    color = StopperColors.TextSecondary
-                )
+                Text("Bis ${formatDateTime(lockUntilEpochMs)} ist keine normale Entsperrung möglich. Bei Problemen hilft der Notfall-Stopp.")
             },
-            confirmButton = {
-                TextButton(onClick = onDismiss) { Text("Verstanden") }
-            }
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Verstanden") } },
+            dismissButton = { TextButton(onClick = onOpenRescue) { Text("Notfall-Stopp") } }
         )
         return
     }
 
-    // Bei App-Wechsel Dialog abbrechen (verhindert passives Hintergrund-Warten)
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                onDismiss()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    // Wechsel in eine andere App bricht ab. Das Display bleibt solange an, damit nicht schon die
+    // Bildschirmsperre die Entsperrung unmöglich macht.
+    val dismiss by rememberUpdatedState(onDismiss)
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { dismiss() }
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
 
     when (method) {
         UnlockMethod.WAIT_TIMER -> WaitTimerDialog(waitSeconds, onUnlocked, onDismiss)
-        UnlockMethod.TYPE_CHALLENGE -> TypeCodeChallengeDialog(onUnlocked, onDismiss)
-        UnlockMethod.MATH_CHALLENGE -> MathChallengeDialog(onUnlocked, onDismiss)
-        UnlockMethod.PIN -> PinUnlockDialog(verifyPin, onUnlocked, onDismiss)
+        UnlockMethod.TYPE_CHALLENGE -> TypeCodeDialog(onUnlocked, onDismiss)
+        UnlockMethod.MATH_CHALLENGE -> MathDialog(onUnlocked, onDismiss)
+        UnlockMethod.PIN -> PinDialog(verifyPin, pinBlockedSeconds, onOpenRescue, onUnlocked, onDismiss)
     }
 }
 
 @Composable
-private fun WaitTimerDialog(
-    totalSeconds: Int,
-    onUnlocked: () -> Unit,
-    onDismiss: () -> Unit
+private fun ChallengeDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    confirmButton: @Composable () -> Unit = {},
+    content: @Composable () -> Unit
 ) {
-    var remaining by remember { mutableIntStateOf(totalSeconds) }
-
-    LaunchedEffect(totalSeconds) {
-        while (remaining > 0) {
-            delay(1000L)
-            remaining -= 1
-        }
-        onUnlocked()
-    }
-
-    val progress = ((totalSeconds - remaining).toFloat() / totalSeconds.coerceAtLeast(1).toFloat())
-        .coerceIn(0f, 1f)
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = StopperColors.Surface,
-        icon = { Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = StopperColors.Amber) },
-        title = { Text("Notfall-Wartezeit", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Lass die App offen, bis der Timer abläuft. Ein Wechsel in eine andere App bricht den Vorgang ab.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StopperColors.TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = "${remaining}s",
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StopperColors.TextPrimary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                    color = StopperColors.Amber,
-                    trackColor = StopperColors.SurfaceElevated
-                )
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Abbrechen") }
-        }
+        // Ein versehentlicher Tipp daneben soll den Fortschritt nicht löschen.
+        properties = DialogProperties(dismissOnClickOutside = false),
+        title = { Text(title) },
+        text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { content() } },
+        confirmButton = confirmButton,
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }
 
 @Composable
-private fun TypeCodeChallengeDialog(
-    onUnlocked: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val targetCode = remember {
+private fun WaitTimerDialog(totalSeconds: Int, onUnlocked: () -> Unit, onDismiss: () -> Unit) {
+    val totalMs = totalSeconds * 1000L
+    var remainingMs by remember { mutableLongStateOf(totalMs) }
+    val unlocked by rememberUpdatedState(onUnlocked)
+
+    LaunchedEffect(totalMs) {
+        val end = SystemClock.elapsedRealtime() + totalMs
+        while (true) {
+            remainingMs = end - SystemClock.elapsedRealtime()
+            if (remainingMs <= 0) break
+            delay(250L)
+        }
+        unlocked()
+    }
+
+    val seconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
+    ChallengeDialog("Kurz warten", onDismiss) {
+        Text("Lass die App offen, bis die Zeit abgelaufen ist. Beim Wechsel in eine andere App beginnt sie von vorn.")
+        Text(
+            "%d:%02d".format(seconds / 60, seconds % 60),
+            style = MaterialTheme.typography.displaySmall,
+            color = StopperColors.TextPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+        )
+        LinearProgressIndicator(
+            progress = { 1f - remainingMs.toFloat() / totalMs },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+private const val CODE_LENGTH = 40
+
+@Composable
+private fun TypeCodeDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
+    val target = remember {
         val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghjkmnpqrstuvwxyz"
-        buildString(40) {
-            repeat(40) { append(alphabet[Random.nextInt(alphabet.length)]) }
-        }
+        buildString { repeat(CODE_LENGTH) { append(alphabet.random()) } }
     }
-    val formattedTarget = remember(targetCode) {
-        targetCode.chunked(5).joinToString(" ")
-    }
-
     var typed by remember { mutableStateOf("") }
-    var pasteWarning by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf(false) }
+    val correct = typed.commonPrefixWith(target).length
+    val hasError = typed.length > correct
 
-    val matchingPrefixLen = remember(typed, targetCode) {
-        var count = 0
-        while (count < typed.length && count < targetCode.length && typed[count] == targetCode[count]) {
-            count++
-        }
-        count
-    }
-    val hasError = typed.length > matchingPrefixLen
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = StopperColors.Surface,
-        title = { Text("40-Zeichen-Challenge", fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text(
-                    text = "Tippe diesen Code exakt ab (Groß-/Kleinschreibung beachten, Leerzeichen weglassen):",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StopperColors.TextSecondary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(StopperColors.SurfaceElevated)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = formattedTarget,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        color = StopperColors.Amber,
-                        fontWeight = FontWeight.SemiBold
-                    )
+    ChallengeDialog("Code abtippen", onDismiss) {
+        Text("Groß- und Kleinschreibung zählt, Leerzeichen kannst du weglassen.")
+        Text(
+            target.chunked(5).joinToString(" "),
+            fontFamily = FontFamily.Monospace,
+            lineHeight = 24.sp,
+            color = StopperColors.Amber,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(StopperColors.SurfaceElevated)
+                .padding(12.dp)
+        )
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { input ->
+                val cleaned = input.filterNot { it.isWhitespace() }.take(CODE_LENGTH)
+                pasted = cleaned.length - typed.length > 2
+                if (!pasted) {
+                    typed = cleaned
+                    if (typed == target) onUnlocked()
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { incoming ->
-                        val cleaned = incoming.replace(" ", "").replace("\n", "")
-                        if (cleaned.length - typed.length > 2) {
-                            pasteWarning = true
-                        } else {
-                            pasteWarning = false
-                            typed = cleaned.take(40)
-                            if (typed == targetCode) {
-                                onUnlocked()
-                            }
-                        }
-                    },
-                    label = { Text("Eingabe (${matchingPrefixLen}/40 korrekt)") },
-                    isError = hasError || pasteWarning,
-                    supportingText = {
-                        when {
-                            pasteWarning -> Text("Einfügen (Copy/Paste) ist deaktiviert.", color = StopperColors.Crimson)
-                            hasError -> Text("Tippfehler ab Zeichen ${matchingPrefixLen + 1}", color = StopperColors.Crimson)
-                            else -> Text("Noch ${40 - matchingPrefixLen} Zeichen")
-                        }
-                    },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+            },
+            isError = hasError || pasted,
+            supportingText = {
+                Text(
+                    when {
+                        pasted -> "Einfügen ist nicht möglich."
+                        hasError -> "Tippfehler ab Zeichen ${correct + 1}"
+                        else -> "$correct von $CODE_LENGTH richtig"
+                    }
                 )
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Abbrechen") }
-        }
-    )
-}
-
-private data class MathProblem(val prompt: String, val answer: Int)
-
-private fun generateMathProblem(): MathProblem {
-    val a = Random.nextInt(14, 69)
-    val b = Random.nextInt(4, 12)
-    val c = Random.nextInt(11, 59)
-    return if (Random.nextBoolean()) {
-        MathProblem("$a × $b + $c =", a * b + c)
-    } else {
-        MathProblem("$a × $b − $c =", a * b - c)
+            },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii
+            ),
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
+
+private class MathProblem {
+    private val a = Random.nextInt(14, 69)
+    private val b = Random.nextInt(4, 12)
+    private val c = Random.nextInt(11, 59)
+    private val plus = Random.nextBoolean()
+    val prompt = "$a × $b ${if (plus) "+" else "−"} $c"
+    val answer = if (plus) a * b + c else a * b - c
+}
+
+private const val MATH_ROUNDS = 5
 
 @Composable
-private fun MathChallengeDialog(
-    onUnlocked: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var solvedCount by remember { mutableIntStateOf(0) }
-    var problem by remember { mutableStateOf(generateMathProblem()) }
+private fun MathDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
+    var solved by remember { mutableIntStateOf(0) }
+    var problem by remember { mutableStateOf(MathProblem()) }
     var input by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = StopperColors.Surface,
-        title = { Text("Kopfrechnen (${solvedCount + 1}/5)", fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text(
-                    text = "Löse 5 Aufgaben hintereinander fehlerfrei. Eine falsche Antwort startet bei 1/5 neu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StopperColors.TextSecondary
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = problem.prompt,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StopperColors.TextPrimary,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.filter { ch -> ch.isDigit() || ch == '-' } },
-                    label = { Text("Ergebnis") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    isError = errorMsg != null,
-                    supportingText = errorMsg?.let { { Text(it, color = StopperColors.Crimson) } },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
+    ChallengeDialog(
+        title = "Aufgabe ${solved + 1} von $MATH_ROUNDS",
+        onDismiss = onDismiss,
         confirmButton = {
             Button(
                 onClick = {
-                    val value = input.trim().toIntOrNull()
-                    if (value == problem.answer) {
-                        errorMsg = null
-                        input = ""
-                        if (solvedCount + 1 >= 5) {
-                            onUnlocked()
-                        } else {
-                            solvedCount += 1
-                            problem = generateMathProblem()
-                        }
+                    failed = input.toIntOrNull() != problem.answer
+                    solved = if (failed) 0 else solved + 1
+                    input = ""
+                    if (solved == MATH_ROUNDS) {
+                        solved = MATH_ROUNDS - 1
+                        onUnlocked()
                     } else {
-                        solvedCount = 0
-                        input = ""
-                        problem = generateMathProblem()
-                        errorMsg = "Falsch! Zähler wurde auf 1/5 zurückgesetzt."
+                        problem = MathProblem()
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = StopperColors.Crimson)
-            ) {
-                Text("Prüfen")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Abbrechen") }
+                enabled = input.isNotEmpty()
+            ) { Text("Prüfen") }
         }
-    )
+    ) {
+        Text("Löse fünf Aufgaben hintereinander. Nach einem Fehler geht es von vorn los.")
+        Text(
+            problem.prompt,
+            style = MaterialTheme.typography.headlineMedium,
+            color = StopperColors.TextPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+        )
+        OutlinedTextField(
+            value = input,
+            onValueChange = { text ->
+                failed = false
+                input = text.filter { it in '0'..'9' || it == '-' }.take(6)
+            },
+            label = { Text("Ergebnis") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            isError = failed,
+            supportingText = if (failed) ({ Text("Leider falsch, es geht von vorn los.") }) else null,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
-private fun PinUnlockDialog(
+private fun PinDialog(
     verifyPin: (String) -> Boolean,
+    blockedSeconds: () -> Long,
+    onOpenRescue: () -> Unit,
     onUnlocked: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
-    var wrong by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = StopperColors.Surface,
-        title = { Text("PIN-Entsperrung", fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = {
-                        wrong = false
-                        pin = it.filter { ch -> ch.isDigit() }.take(8)
-                    },
-                    label = { Text("PIN eingeben") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    isError = wrong,
-                    supportingText = if (wrong) {
-                        { Text("Falsche PIN.", color = StopperColors.Crimson) }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
+    var error by remember { mutableStateOf<String?>(null) }
+    ChallengeDialog(
+        title = "PIN eingeben",
+        onDismiss = onDismiss,
         confirmButton = {
             Button(
                 onClick = {
-                    if (verifyPin(pin)) onUnlocked() else {
-                        wrong = true
+                    if (verifyPin(pin)) {
+                        onUnlocked()
+                    } else {
+                        val blocked = blockedSeconds()
+                        error = if (blocked > 0) "Zu viele Versuche. Warte $blocked Sekunden." else "Falsche PIN."
                         pin = ""
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = StopperColors.Crimson)
-            ) {
-                Text("Entsperren")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Abbrechen") }
+                enabled = pin.length >= 4
+            ) { Text("Entsperren") }
         }
-    )
+    ) {
+        PinField(pin, "PIN", error) {
+            pin = it
+            error = null
+        }
+        TextButton(onClick = onOpenRescue) { Text("PIN vergessen? Notfall-Stopp öffnen") }
+    }
 }
 
 @Composable
-fun OverlayPreviewDialog(
-    quote: String,
-    cooldownSeconds: Int,
-    streakDays: Long,
-    blocksToday: Int,
-    replacementAppName: String?,
-    onDismiss: () -> Unit
-) {
-    var secLeft by remember { mutableIntStateOf(cooldownSeconds.coerceAtMost(5)) }
-
+fun OverlayPreviewDialog(quote: String, state: StopperUiState, replacementName: String?, onDismiss: () -> Unit) {
+    var secondsLeft by remember { mutableIntStateOf(state.overlayCooldownSeconds.coerceAtMost(5)) }
     LaunchedEffect(Unit) {
-        while (secLeft > 0) {
-            delay(1000L)
-            secLeft -= 1
+        while (secondsLeft > 0) {
+            delay(1_000L)
+            secondsLeft -= 1
         }
     }
+    val days = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - state.streakStartEpochMs).coerceAtLeast(0L))
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(StopperColors.Background)
+                .systemBarsPadding()
                 .padding(28.dp),
-            contentAlignment = Alignment.Center
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "CLEAN-STREAK: $streakDays TAGE · HEUTE ABGEWEHRT: $blocksToday",
-                    fontSize = 11.sp,
-                    color = StopperColors.TextSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(StopperColors.SurfaceElevated)
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "VORSCHAU: STOPP",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StopperColors.Crimson
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Blockierte Website: example.com",
-                    fontSize = 15.sp,
+                    "Streak: ${if (days == 1L) "1 Tag" else "$days Tage"}  ·  Heute abgewehrt: ${state.blocksToday}",
+                    style = MaterialTheme.typography.bodySmall,
                     color = StopperColors.TextSecondary
                 )
                 Spacer(modifier = Modifier.height(24.dp))
-                Box(
-                    modifier = Modifier
-                        .size(140.dp)
-                        .clip(CircleShape)
-                        .background(StopperColors.CrimsonSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (secLeft % 2 == 0) "Einatmen" else "Ausatmen",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
+                Text("Website blockiert", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = StopperColors.TextPrimary)
+                Text("Vorschau: example.com", color = StopperColors.TextSecondary)
                 Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "„$quote“",
-                    fontSize = 17.sp,
-                    fontStyle = FontStyle.Italic,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(28.dp))
-                val label = if (replacementAppName != null) "Weiter zu $replacementAppName" else "Zurück in Sicherheit"
-                Button(
-                    onClick = onDismiss,
-                    enabled = secLeft <= 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = StopperColors.Crimson)
-                ) {
-                    Text(if (secLeft > 0) "Durchatmen ($secLeft s)..." else label)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                TextButton(onClick = onDismiss) {
-                    Text("Vorschau schließen", color = StopperColors.TextSecondary)
-                }
+                Box(
+                    modifier = Modifier.size(170.dp).clip(CircleShape).background(StopperColors.GreenSoft),
+                    contentAlignment = Alignment.Center
+                ) { Text("Einatmen", fontWeight = FontWeight.Bold, color = StopperColors.TextPrimary) }
+                Spacer(modifier = Modifier.height(24.dp))
+                Text("„$quote“", style = MaterialTheme.typography.titleMedium, fontStyle = FontStyle.Italic, color = StopperColors.TextPrimary, textAlign = TextAlign.Center)
             }
+            Button(
+                onClick = onDismiss,
+                enabled = secondsLeft <= 0,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(
+                    when {
+                        secondsLeft > 0 -> "Durchatmen … $secondsLeft s"
+                        replacementName != null -> "Weiter zu $replacementName"
+                        else -> "Zurück in Sicherheit"
+                    }
+                )
+            }
+            TextButton(onClick = onDismiss) { Text("Vorschau schließen") }
         }
     }
 }

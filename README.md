@@ -19,7 +19,7 @@ Die meisten Android-Blocker arbeiten über einen lokalen `VpnService`. Das block
 ## Funktionen
 
 ### Filter & Blocklisten
-* **Große Hosts-Listen offline:** Lädt Standard-Hosts-Dateien (z. B. StevenBlack `gambling-porn` mit über 120.000 Domains) asynchron im Hintergrund und prüft Domains per Suffix-Lookup im Arbeitsspeicher.
+* **Große Hosts-Listen offline:** Lädt Standard-Hosts-Dateien (z. B. StevenBlack `gambling-porn` mit über 120.000 Domains) im Hintergrund in einen kompakten Index (8 Byte pro Domain) und prüft Domains samt Subdomains. Unterstützt Hosts-, Domain- und einfache Adblock-Listen (`||domain^`).
 * **Kategorien & eigene Listen:** Eingebaute Porn- und Gambling-Basislisten einzeln schaltbar; eigene Domains, Keywords, Apps und lokale `.txt`/Hosts-Dateien direkt in der App verwaltbar.
 * **Whitelist (Ausnahmen):** Einzelne Domains oder Subdomains gezielt freigeben (überschreibt auch große Hosts-Listen).
 * **Kurzvideo-Blocker:** Getrennte Schalter für **YouTube Shorts** (App & Browser), **Instagram Reels** (App & Browser — normale Videos und DMs bleiben nutzbar) sowie **TikTok**; wahlweise als leises Zurückdrücken oder Vollbild-Overlay.
@@ -28,6 +28,7 @@ Die meisten Android-Blocker arbeiten über einen lokalen `VpnService`. Das block
 ### Interventions-Overlay
 * **Vollbild-Unterbrechung** über `TYPE_ACCESSIBILITY_OVERLAY` (keine separate „Über anderen Apps einblenden“-Freigabe erforderlich).
 * **Animierter Atem-Kreis** mit frei einstellbarem Countdown (3–60 Sekunden).
+* **Kann nicht hängen bleiben:** Der Ausgang ist immer sichtbar. Bei Anrufen und beim Ausschalten des Displays verschwindet das Overlay, spätestens eine Minute nach dem Countdown schließt es sich selbst. Reagiert die App nicht mehr, beendet ein Wächter sie samt Overlay.
 * **Personalisierbar:** Eigenes Hintergrundbild aus der Galerie, rotierende „Warum?“-Sätze, Haptik-Stärke (`Aus` / `Leicht` / `Mittel` / `Stark`) und optionaler Warnton.
 * **Habit Replacement:** Der Exit-Button kann statt des Homescreens direkt eine produktive Ersatz-App öffnen.
 
@@ -38,35 +39,56 @@ Die meisten Android-Blocker arbeiten über einen lokalen `VpnService`. Das block
 ### Anti-Bypass, Tarnung & Backup
 * **Strikter Modus:** Schützt Android-Einstellungen, Paket-Installer und Uhrzeit-Einstellungen vor schnellem Abschalten oder Umgehen; im Strikten Modus lassen sich Regeln nur verschärfen, nicht lockern.
 * **Deinstallationsschutz:** Optionaler `DeviceAdminReceiver` (ohne invasive Admin-Richtlinien).
-* **4 wählbare Entsperr-Hürden:** Warte-Timer (30–600 s, bricht bei App-Wechsel ab), 40-Zeichen-Code ohne Copy/Paste, 5 Kopfrechen-Aufgaben (Reset bei Fehler) oder SHA-256-gehashte PIN.
-* **Lock-bis-Datum (Hard-Lock):** Verriegelt den Strikten Modus optional bis zu einem festen Zeitpunkt (bis zu 30 Tage) ohne Entsperroption.
+* **4 wählbare Entsperr-Hürden:** Warte-Timer (30–600 s, bricht bei App-Wechsel ab), 40-Zeichen-Code ohne Copy/Paste, 5 Kopfrechen-Aufgaben (Reset bei Fehler) oder PIN (PBKDF2, mit Pause nach 5 Fehlversuchen).
+* **Hard-Lock:** Verriegelt den Strikten Modus optional bis zu einem festen Zeitpunkt (höchstens 30 Tage). Einziger Ausweg ist der Notfall-Stopp.
 * **App-Tarnung:** Schaltet Launcher-Name und Icon per `<activity-alias>` optional auf ein dezentes Notiz-Symbol (**„Fokus-Notizen“**) um.
 * **JSON-Backup (SAF):** Export und Import aller eigenen Regeln, Zeitpläne und Einstellungen ohne Speicher-Berechtigung (kompatibel mit Backups ab v1).
+
+### Notfall-Stopp (Killswitch)
+Schaltet den gesamten Schutz ab, falls etwas schiefgeht: Dienst aus, Strikter Modus und Hard-Lock aufgehoben, Deinstallationsschutz entfernt. Deine Regeln bleiben gespeichert.
+
+| Situation | Absicherung |
+| :--- | :--- |
+| Normaler Modus | sofort, mit Bestätigung |
+| Strikter Modus | Wartezeit 5–60 Minuten (Standard 15) |
+| Hard-Lock | Wartezeit immer 60 Minuten |
+| Mit Notfallcode | sofort (optional, z. B. bei einer Vertrauensperson hinterlegt) |
+
+**So erreichst du ihn:** in der App, über „Notfall-Stopp“ auf dem Overlay, durch langes Drücken auf das App-Symbol oder als Kachel in den Schnelleinstellungen (einmalig hinzufügen).
+
+**Warum er auch bei Fehlern funktioniert:** Er läuft in einem eigenen Prozess, teilt sich keine Einstellungen mit der App und misst die Wartezeit unabhängig von der Uhrzeit. Reagiert der Dienst nicht auf den Abschaltbefehl, wird er über Android selbst deaktiviert.
+
+**Zusätzliche Sicherungen:**
+* Nach 3 Abstürzen in 10 Minuten pausiert der Schutz automatisch für 30 Minuten.
+* Launcher, Telefon, Notruf, Tastatur und Systemoberfläche lassen sich nie sperren, auch nicht per Backup oder Zeitplan.
+* Updates der App lassen sich auch im Strikten Modus installieren.
+* Als letzter Ausweg hilft der **abgesicherte Modus** von Android: Dort laufen keine installierten Apps, auch dieser Blocker nicht.
 
 ---
 
 ## Unterstützte Browser
 
-Die Erkennung arbeitet dreistufig (direktes Tipp-Event, bekannte Adressleisten-IDs über mehrere Fenster und ein View-ID-unabhängiger Fallback für Compose-Toolbars) und unterstützt ab Werk 25 Browser-Pakete:
+Die Erkennung arbeitet dreistufig (direktes Tipp-Event, bekannte Adressleisten-IDs über mehrere Fenster und ein View-ID-unabhängiger Fallback für Compose-Toolbars) und unterstützt ab Werk 30 Browser-Pakete:
 
 | Familie | Unterstützte Browser |
 | :--- | :--- |
-| **Chromium / Privacy** | Vanadium (GrapheneOS), Cromite, Bromite, Chrome (Stable/Beta/Dev/Canary), Brave (Stable/Beta), Vivaldi, Kiwi, Microsoft Edge |
-| **Gecko / Firefox** | Firefox (Stable/Beta), Fenix, Fennec F-Droid, Firefox Focus, IronFox, Fennec DOS, Iceraven, Waterfox |
-| **Weitere** | Samsung Internet, Opera, Opera Mini, DuckDuckGo |
+| **Chromium / Privacy** | Vanadium (GrapheneOS), Cromite, Bromite, Chromium, Chrome (Stable/Beta/Dev/Canary), Brave (Stable/Beta/Nightly), Vivaldi, Kiwi, Microsoft Edge (Stable/Beta) |
+| **Gecko / Firefox** | Firefox (Stable/Beta), Fenix, Fennec F-Droid, Firefox Focus/Klar, IronFox, Fennec DOS, Iceraven, Waterfox |
+| **Weitere** | Samsung Internet (Stable/Beta), Opera, Opera Mini, DuckDuckGo |
 
 ---
 
 ## Datenschutz & Berechtigungen
 
-Die App fordert **keine `INTERNET`-Berechtigung** an und enthält keinerlei Tracker, Telemetrie oder Drittanbieter-SDKs. Alle Blocklisten, Zitate, Logs und Backups verbleiben lokal auf dem Gerät.
+Die App fordert **keine `INTERNET`-Berechtigung** an und enthält keinerlei Tracker, Telemetrie oder Drittanbieter-SDKs. Alle Blocklisten, Zitate, Logs und Backups verbleiben lokal auf dem Gerät. Der Dienst bekommt von Android nur Ereignisse der Apps, die nach deinen Regeln beobachtet werden müssen, und liest keine Passwortfelder.
 
 | Berechtigung / Dienst | Zweck |
 | :--- | :--- |
 | `BIND_ACCESSIBILITY_SERVICE` | Erkennt aktive Apps, Browser-Adressleisten, Kurzvideo-Feeds und Anti-Bypass-Manipulation; blendet das Overlay ein. |
 | `BIND_DEVICE_ADMIN` *(optional)* | Erschwert impulsives Deinstallieren der App. |
 | `VIBRATE` | Haptisches Feedback beim Auslösen einer Intervention. |
-| `<queries>` (`LAUNCHER` / `BROWSABLE`) | Zeigt installierte Apps im Picker an und erkennt fremde Zweitbrowser. |
+| `BIND_QUICK_SETTINGS_TILE` *(optional)* | Kachel für den Notfall-Stopp. |
+| `<queries>` | Zeigt installierte Apps zur Auswahl an, erkennt fremde Browser sowie Launcher, Telefon und Tastatur (damit sie nie gesperrt werden). |
 
 ---
 
@@ -78,11 +100,12 @@ Die App fordert **keine `INTERNET`-Berechtigung** an und enthält keinerlei Trac
 3. **Akku-Optimierung deaktivieren:**  
    *Einstellungen → Apps → Degeneracy-Stopper → App-Akkuverbrauch → Nicht eingeschränkt*, damit das System den Hintergrund-Service nicht vorzeitig beendet.
 4. **Erst testen, dann scharfschalten:**  
-   * Im Tab **Dashboard** zuerst **1. Bedienungshilfe aktivieren** einschalten.
+   * Im Tab **Übersicht** zuerst die **Bedienungshilfe** einschalten.
    * Mit `example.com` (oder einer eigenen Test-Domain) prüfen, ob Browser-Erkennung und Overlay sauber reagieren.
-   * Erst danach **Device Admin**, **Strikter Modus** und (nach 1–2 Tagen Alltagstest) optional **Lock-bis-Datum** aktivieren.
+   * Den **Notfall-Stopp** einmal ausprobieren und die Kachel in den Schnelleinstellungen anlegen.
+   * Erst danach **Deinstallationsschutz**, **Strikten Modus** und (nach 1–2 Tagen Alltagstest) optional den **Hard-Lock** aktivieren.
 
-> **Hinweis zu großen Blocklisten:** Du kannst entweder im Tab **Blocklisten** eine beliebige lokale `.txt`/Hosts-Datei importieren oder beim eigenen Build über GitHub Actions den Schalter `include_stevenblack_hosts` aktivieren.
+> **Hinweis zu großen Blocklisten:** Du kannst entweder im Tab **Blocken** eine beliebige lokale `.txt`/Hosts-Datei importieren oder beim eigenen Build über GitHub Actions den Schalter `include_stevenblack_hosts` aktivieren.
 
 ---
 
@@ -97,11 +120,14 @@ Die App fordert **keine `INTERNET`-Berechtigung** an und enthält keinerlei Trac
 gradle assembleDebug
 
 # Signierte Release-APK bauen (erfordert gesetzte Keystore-Umgebungsvariablen)
-gradle assembleRelease -PversionCode=1 -PversionName=2.1.0
+gradle assembleRelease -PversionCode=1 -PversionName=3.0.0
+
+# Tests und Lint
+gradle testDebugUnitTest lintDebug
 ```
 
 ### Automatische Releases per GitHub Actions
-Der enthaltene Workflow `.github/workflows/build-apk.yml` baut bei jedem Code-Push auf `main` automatisch eine neue Version und erstellt ein GitHub Release mit fortlaufender Versionsnummer (`APP_BASE_VERSION` aus `gradle.properties` + `github.run_number`). Reine Änderungen an Markdown-Dateien lösen keinen Build aus.
+Der enthaltene Workflow `.github/workflows/build-apk.yml` baut bei jedem Code-Push auf `main` automatisch eine neue Version, führt vorher Tests und Lint aus und erstellt ein GitHub Release mit fortlaufender Versionsnummer (`APP_BASE_VERSION` aus `gradle.properties` + `github.run_number`). Reine Änderungen an Markdown-Dateien lösen keinen Build aus. Von Hand auf einem anderen Branch gestartet, entsteht eine als Vorabversion markierte Testversion.
 
 * **StevenBlack Hosts beim Build einbinden:** *Actions → Build & Release Android APK → Run workflow* → Option **`include_stevenblack_hosts`** aktivieren.
 * **Release-Signierung (für nahtlose Updates):** Hinterlege unter *Settings → Secrets and variables → Actions* diese vier Secrets:
@@ -117,27 +143,32 @@ Der enthaltene Workflow `.github/workflows/build-apk.yml` baut bei jedem Code-Pu
 
 ```text
 app/src/main/java/com/example/stopper/
-├── MainActivity.kt                  # Compose-Einstieg, Navigation, SAF-Backup & App-Tarnung
-├── StopperAccessibilityService.kt   # Browser-, App-, Shorts-, Inkognito- & Anti-Bypass-Engine
-├── OverlayManager.kt                # Vollbild-Overlay mit Atem-Kreis, Bild, Haptik & Countdown
+├── StopperAccessibilityService.kt   # Nimmt Events entgegen und führt Reaktionen aus
+├── OverlayManager.kt                # Vollbild-Unterbrechung
+├── MainActivity.kt / MainViewModel.kt
 ├── StopperDeviceAdminReceiver.kt    # Optionaler Deinstallationsschutz
-├── data/
-│   ├── BlocklistManager.kt          # Asynchrone Hosts-Engine, Suffix-Lookup, Whitelist & Keywords
-│   ├── ScheduleManager.kt           # Wochentags- & Mitternachts-Zeitpläne
-│   ├── StopperPrefs.kt              # Lokale Einstellungen, PIN-Hash & Streak-Speicher
-│   ├── TriggerLogManager.kt         # Lokales Ereignis-Log & 24h-Auswertung
-│   ├── BackupManager.kt             # JSON-Export/-Import (v3, kompatibel ab v1)
-│   └── Models.kt                    # Datenmodelle & Presets
-└── ui/
-    ├── theme/Theme.kt               # Material-3 Dark-First Farbschema
-    ├── components/CommonComponents.kt
-    └── screens/                     # Dashboard, Blocklists, Schedules, Settings, Unlock-Challenges
+├── engine/                          # Erkennung
+│   ├── RuleSnapshot.kt              # Alle Sperr-Entscheidungen (ohne Android, voll testbar)
+│   ├── RuleRepository.kt            # Lädt Regeln und Hosts-Listen im Hintergrund
+│   ├── ScreenReader.kt              # Begrenzte Suche in sichtbaren Fenstern
+│   ├── TamperDetector.kt            # Schutz der Android-Einstellungen
+│   └── BrowserCatalog.kt            # Browser und ihre View-IDs
+├── safety/                          # Killswitch und Absturzschutz
+│   ├── RescueActivity.kt            # Notfall-Stopp im eigenen Prozess
+│   ├── RescueStore.kt               # Dateibasierter Zustand und Wartezeit
+│   ├── Rescue.kt                    # Abschaltung auf mehreren Wegen
+│   ├── RescueTileService.kt         # Kachel in den Schnelleinstellungen
+│   ├── CrashGuard.kt                # Automatische Pause bei Abstürzen
+│   └── ProtectedPackages.kt         # Apps, die nie gesperrt werden
+├── data/                            # Einstellungen, Zeitpläne, Log, Backup, Domains
+└── ui/                              # Jetpack Compose
 ```
 
 ---
 
 ## Hinweise & Grenzen
 
-* **Browser-Updates:** Da die URL-Erkennung auf der Android-Barrierefreiheits-Struktur basiert, können größere UI-Umbauten einzelner Browser die Erkennung vorübergehend beeinträchtigen (der eingebaute BFS-Fallback fängt die meisten Änderungen ab).
-* **Kein Hard-Lock vor Alltagstest:** Ein aktiviertes **Lock-bis-Datum** verhindert jegliche Notfall-Entsperrung bis zum gewählten Zeitpunkt — teste eigene Regeln und Whitelist-Ausnahmen vorher gründlich.
+* **Browser-Updates:** Da die URL-Erkennung auf der Android-Barrierefreiheits-Struktur basiert, können größere UI-Umbauten einzelner Browser die Erkennung vorübergehend beeinträchtigen (eine Rückfallebene fängt viele Änderungen ab).
+* **Kein Hard-Lock vor Alltagstest:** Während eines Hard-Locks hilft nur der Notfall-Stopp mit 60 Minuten Wartezeit. Teste eigene Regeln und Ausnahmen vorher gründlich.
+* **Inkognito in Firefox-Browsern:** Private Tabs lassen sich dort nur eingeschränkt erkennen.
 * **Lizenz:** *(Hier deine gewünschte Lizenz ergänzen, z. B. MIT oder GPL-3.0, und eine passende `LICENSE`-Datei im Repository anlegen.)*

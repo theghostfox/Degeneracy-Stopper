@@ -7,6 +7,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 data class TriggerStats(
     val blocksToday: Int,
@@ -18,38 +20,48 @@ data class TriggerStats(
     val recentEvents: List<TriggerEvent>
 )
 
-class TriggerLogManager(context: Context) {
+/**
+ * Lokales Ereignis-Log mit einer Instanz pro Prozess, damit Dienst und Oberfläche sich nicht gegenseitig
+ * überschreiben. Die Ereignisse liegen im Speicher, geschrieben wird gebündelt im Hintergrund.
+ */
+class TriggerLogManager internal constructor(private val logFile: File) {
 
-    private val logFile = File(context.applicationContext.filesDir, "trigger_log.json")
+    private val executor = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "trigger-log").apply { isDaemon = true }
+    }
     private val lock = Any()
+    private val events: ArrayDeque<TriggerEvent> by lazy { ArrayDeque(readEvents()) }
+    private var writeScheduled = false
 
     fun appendEvent(category: TriggerCategory, detail: String) {
         synchronized(lock) {
-            val events = readEventsInternal().toMutableList()
-            events.add(
-                TriggerEvent(
-                    timestampMs = System.currentTimeMillis(),
-                    category = category,
-                    detail = detail.take(120)
-                )
-            )
-            val trimmed = if (events.size > MAX_EVENTS) {
-                events.takeLast(MAX_EVENTS)
-            } else {
-                events
-            }
-            writeEventsInternal(trimmed)
+            events.addLast(TriggerEvent(System.currentTimeMillis(), category, detail.take(120)))
+            while (events.size > MAX_EVENTS) events.removeFirst()
+            if (writeScheduled) return
+            writeScheduled = true
         }
+        executor.schedule(::flush, WRITE_DELAY_MS, TimeUnit.MILLISECONDS)
     }
 
     fun clearLog() {
-        synchronized(lock) {
-            runCatching { if (logFile.exists()) logFile.delete() }
+        synchronized(lock) { events.clear() }
+        executor.execute(::flush)
+    }
+
+    internal fun flush() {
+        val snapshot = synchronized(lock) {
+            writeScheduled = false
+            events.toList()
+        }
+        runCatching {
+            val temp = File(logFile.path + ".tmp")
+            temp.writeText(JSONArray(snapshot.map { it.toJson() }).toString(), Charsets.UTF_8)
+            if (!temp.renameTo(logFile)) temp.copyTo(logFile, overwrite = true)
         }
     }
 
     fun loadStats(): TriggerStats {
-        val events = synchronized(lock) { readEventsInternal() }
+        val events = synchronized(lock) { events.toList() }
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val weekAgo = today.minusDays(6)
@@ -94,31 +106,26 @@ class TriggerLogManager(context: Context) {
             hourlyBuckets = hourly,
             peakWindowLabel = peakWindowLabel,
             topCategory = topCat,
-            recentEvents = events.asReversed().take(50)
+            recentEvents = events.asReversed().take(100)
         )
     }
 
-    private fun readEventsInternal(): List<TriggerEvent> {
+    private fun readEvents(): List<TriggerEvent> = runCatching {
         if (!logFile.exists()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(logFile.readText(Charsets.UTF_8))
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { TriggerEvent.fromJson(it) }?.let { add(it) }
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun writeEventsInternal(events: List<TriggerEvent>) {
-        runCatching {
-            val arr = JSONArray()
-            events.forEach { arr.put(it.toJson()) }
-            logFile.writeText(arr.toString(), Charsets.UTF_8)
-        }
-    }
+        val arr = JSONArray(logFile.readText(Charsets.UTF_8))
+        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(TriggerEvent::fromJson) }
+    }.getOrDefault(emptyList())
 
     companion object {
         private const val MAX_EVENTS = 500
+        private const val WRITE_DELAY_MS = 1_000L
+
+        @Volatile
+        private var instance: TriggerLogManager? = null
+
+        fun get(context: Context): TriggerLogManager = instance ?: synchronized(this) {
+            instance ?: TriggerLogManager(File(context.applicationContext.filesDir, "trigger_log.json"))
+                .also { instance = it }
+        }
     }
 }

@@ -89,7 +89,7 @@ object BackupManager {
         val domains = linkedSetOf<String>()
         root.optJSONArray("domains")?.let { arr ->
             for (i in 0 until arr.length()) {
-                BlocklistManager.normalizeDomain(arr.optString(i, ""))?.let { domains.add(it) }
+                Domains.normalize(arr.optString(i, ""))?.let { domains.add(it) }
             }
         }
 
@@ -97,7 +97,7 @@ object BackupManager {
             linkedSetOf<String>().apply {
                 root.optJSONArray("whitelist")?.let { arr ->
                     for (i in 0 until arr.length()) {
-                        BlocklistManager.normalizeDomain(arr.optString(i, ""))?.let { add(it) }
+                        Domains.normalize(arr.optString(i, ""))?.let { add(it) }
                     }
                 }
             }

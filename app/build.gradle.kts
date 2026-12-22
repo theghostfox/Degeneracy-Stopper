@@ -6,7 +6,7 @@ plugins {
 
 val propVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
 val propVersionName = (project.findProperty("versionName") as String?)
-    ?: ((project.findProperty("APP_BASE_VERSION") as String?)?.let { "$it.0" } ?: "2.0.0")
+    ?: ((project.findProperty("APP_BASE_VERSION") as String?)?.let { "$it.0" } ?: "3.0.0")
 
 val keystorePath = System.getenv("KEYSTORE_FILE")
 val hasReleaseSigning = !keystorePath.isNullOrBlank() && file(keystorePath).exists()
@@ -36,7 +36,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -55,6 +57,18 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // Kein verschlüsselter Google-Abhängigkeitsblock in der APK (wichtig u. a. für F-Droid)
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    lint {
+        abortOnError = true
+        // Bibliotheks-Updates werden bewusst und einzeln vorgenommen.
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi", "NewerVersionAvailable")
+    }
 }
 
 dependencies {
@@ -69,4 +83,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

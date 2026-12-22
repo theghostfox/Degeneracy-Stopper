@@ -3,8 +3,8 @@ package com.example.stopper.data
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.Duration
+import java.time.LocalDateTime
 import java.util.Locale
 import java.util.UUID
 
@@ -121,21 +121,17 @@ data class ScheduleRule(
     val customPackages: Set<String> = emptySet(),
     val customDomains: Set<String> = emptySet()
 ) {
-    val allPackages: Set<String>
-        get() = preset.packages + customPackages
+    val allPackages: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) { preset.packages + customPackages }
 
-    val allDomains: Set<String>
-        get() = preset.domains + customDomains
+    val allDomains: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) { preset.domains + customDomains }
 
-    fun isActiveAt(
-        date: LocalDate = LocalDate.now(),
-        time: LocalTime = LocalTime.now()
-    ): Boolean {
+    fun isActiveAt(now: LocalDateTime = LocalDateTime.now()): Boolean {
         if (!enabled || days.isEmpty()) return false
-        val nowMin = time.hour * 60 + time.minute
-        val today = date.dayOfWeek
+        val nowMin = now.hour * 60 + now.minute
+        val today = now.dayOfWeek
 
         return when {
+            // Gleiche Start- und Endzeit bedeutet: ganzer Tag.
             startMinutes == endMinutes -> today in days
             startMinutes < endMinutes -> today in days && nowMin in startMinutes until endMinutes
             else -> {
@@ -146,26 +142,30 @@ data class ScheduleRule(
         }
     }
 
-    fun matchesDomain(domain: String): Boolean {
-        val targetDomains = allDomains
-        if (targetDomains.isEmpty()) return false
-        var candidate = domain.lowercase(Locale.ROOT).removePrefix("www.")
-        while (candidate.contains(".")) {
-            if (candidate in targetDomains) return true
-            val dotIndex = candidate.indexOf('.')
-            if (dotIndex == -1) break
-            candidate = candidate.substring(dotIndex + 1)
-        }
-        return false
+    /** Millisekunden bis zum nächsten Beginn dieses Zeitfensters (höchstens eine Woche), sonst null. */
+    fun millisUntilNextStart(now: LocalDateTime): Long? {
+        if (!enabled) return null
+        val startOfDay = if (startMinutes == endMinutes) 0 else startMinutes
+        return (0L..7L).firstNotNullOfOrNull { offset ->
+            val start = now.toLocalDate().plusDays(offset).atStartOfDay().plusMinutes(startOfDay.toLong())
+            start.takeIf { it.dayOfWeek in days && it.isAfter(now) }
+        }?.let { Duration.between(now, it).toMillis() }
     }
+
+    fun matchesDomain(domain: String): Boolean =
+        allDomains.isNotEmpty() && Domains.anySuffix(domain) { it in allDomains }
 
     fun summaryLabel(): String {
         val dayText = formatDays(days)
-        val timeText = "${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)}"
+        val timeText = timeLabel()
         val extraCount = customPackages.size + customDomains.size
         val extraSuffix = if (extraCount > 0) " (+$extraCount eigen)" else ""
-        return "$dayText · $timeText Uhr · ${preset.displayName}$extraSuffix"
+        return "$dayText · $timeText · ${preset.displayName}$extraSuffix"
     }
+
+    fun timeLabel(): String =
+        if (startMinutes == endMinutes) "ganztägig"
+        else "${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)} Uhr"
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -208,7 +208,7 @@ data class ScheduleRule(
             val cDomains = linkedSetOf<String>()
             obj.optJSONArray("customDomains")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    BlocklistManager.normalizeDomain(arr.optString(i, ""))?.let { cDomains.add(it) }
+                    Domains.normalize(arr.optString(i, ""))?.let { cDomains.add(it) }
                 }
             }
 

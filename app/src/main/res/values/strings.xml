@@ -4,4 +4,27 @@
     <string name="app_name_disguised">Fokus-Notizen</string>
     <string name="accessibility_service_description">Schützt lokal vor definierten Websites, Apps, Kurzvideos, Suchbegriffen und Zeitfenstern.</string>
     <string name="device_admin_description">Verhindert das impulsive Deinstallieren des Blockers.</string>
+
+    <string name="rescue_title">Notfall-Stopp</string>
+    <string name="rescue_status_open">Schaltet den gesamten Schutz sofort ab: Dienst aus, Strikter Modus aus, Deinstallationsschutz entfernt. Deine Regeln bleiben gespeichert.</string>
+    <string name="rescue_status_strict">Schaltet den gesamten Schutz ab: Dienst aus, Strikter Modus aus, Deinstallationsschutz entfernt.\n\nIm Strikten Modus gilt eine Wartezeit von %1$d Minuten. Sie läuft weiter, wenn du die App schließt. Nach einem Neustart des Handys beginnt sie von vorn.</string>
+    <string name="rescue_status_hard">Schaltet den gesamten Schutz ab: Dienst aus, Hard-Lock aufgehoben, Deinstallationsschutz entfernt.\n\nWährend eines Hard-Locks gilt eine Wartezeit von %1$d Minuten. Sie läuft weiter, wenn du die App schließt. Nach einem Neustart des Handys beginnt sie von vorn.</string>
+    <string name="rescue_start">Wartezeit starten (%1$d Min.)</string>
+    <string name="rescue_ready">Bereit (noch %1$d Min. gültig)</string>
+    <string name="rescue_execute">Schutz komplett abschalten</string>
+    <string name="rescue_confirm">Wirklich? Nochmal tippen zum Abschalten</string>
+    <string name="rescue_cancel">Abbrechen, Schutz behalten</string>
+    <string name="rescue_running">Schutz wird abgeschaltet …</string>
+    <string name="rescue_done">Der Schutz ist vollständig abgeschaltet. Du kannst ihn in der App unter „Übersicht“ wieder einschalten oder die App normal deinstallieren.</string>
+    <string name="rescue_partial">Alle Sperren sind aufgehoben und der Dienst greift nicht mehr ein. Android führt ihn aber noch als aktiv. Schalte ihn unter Einstellungen → Bedienungshilfen aus.</string>
+    <string name="rescue_already_off">Der Schutz ist bereits abgeschaltet. Du kannst ihn in der App unter „Übersicht“ wieder einschalten.</string>
+    <string name="rescue_close">Schließen</string>
+    <string name="rescue_code_title">Mit Notfallcode sofort abschalten</string>
+    <string name="rescue_code_hint">XXXX-XXXX-XXXX</string>
+    <string name="rescue_code_submit">Code prüfen</string>
+    <string name="rescue_code_wrong">Dieser Code stimmt nicht.</string>
+    <string name="rescue_fallback_title">Wenn gar nichts mehr geht</string>
+    <string name="rescue_fallback_text">Starte das Handy im abgesicherten Modus: Ein/Aus-Taste halten, dann „Neu starten“ bzw. „Ausschalten“ lange drücken und bestätigen. Dort laufen keine installierten Apps, also auch dieser Blocker nicht. Du kannst ihn dann unter Einstellungen → Bedienungshilfen ausschalten oder deinstallieren.</string>
+    <string name="rescue_shortcut_short">Notfall-Stopp</string>
+    <string name="rescue_shortcut_long">Schutz abschalten</string>
 </resources>

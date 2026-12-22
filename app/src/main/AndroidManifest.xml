@@ -13,10 +13,23 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <!-- Launcher, Telefon und Tastatur erkennen, damit sie nie gesperrt werden -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
     </queries>
 
     <application
+        android:name=".StopperApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -24,6 +37,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
@@ -40,6 +54,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <!-- Getarntes Launcher Icon -->
@@ -54,6 +71,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <service
@@ -67,6 +87,33 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- Killswitch: eigener Prozess, damit er auch bei Abstürzen der App funktioniert -->
+        <activity
+            android:name=".safety.RescueActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:label="@string/rescue_title"
+            android:launchMode="singleTask"
+            android:process=":rescue"
+            android:taskAffinity="com.example.stopper.rescue"
+            android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".safety.RescueTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_rescue"
+            android:label="@string/rescue_shortcut_short"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:process=":rescue">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".safety.RescueReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".StopperDeviceAdminReceiver"
