@@ -7,7 +7,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Schnelleinstellungs-Kachel: öffnet den Killswitch von überall, auch über einem Overlay. */
+/** Schnelleinstellungs-Kachel: öffnet den Killswitch aus jeder App heraus. */
 class RescueTileService : TileService() {
 
     override fun onStartListening() {
